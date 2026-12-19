@@ -380,6 +380,7 @@ async function refresh() {
   try { await Promise.all([loadPublic(), loadUser(), syncTime()]); live(); S.ready = true; }
   finally { S.loading = false; }
   render();
+  if (!S.phTried) { S.phTried = true; loadPriceHist(); }
   maybeBonusModal();
   if (S.account && S.ready && !S.histLoading) {
     const c = histCacheGet();
@@ -422,11 +423,21 @@ const ICON = {
   home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>', buy: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1 1.3-1.7 3-1.7s3 .7 3 1.8-1.3 1.5-3 1.9-3 .8-3 1.9 1.3 1.8 3 1.8 3-.7 3-1.7"/>',
   lp: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/>', team: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.500 2.700-6 6-6s6 2.500 6 6M16 5.500a3 3 0 0 1 0 5.500M18 14.500c2 .8 3 2.700 3 5.500"/>',
   rules: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>' };
+const ICON_O = {
+  home: '<path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>', buy: '<circle cx="12" cy="12" r="9"/><path d="M12 17V7M7.5 11.5 12 7l4.5 4.5"/>',
+  lp: '<path d="M12 3C8 9 5 12 5 15.5a7 7 0 0 0 14 0C19 12 16 9 12 3z"/>', team: '<circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 14c3 0 5.5 1.5 5.5 5"/>',
+  rules: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>' };
+const ICON_S = {
+  home: '<path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 4a6 6 0 1 1-6 6 6 6 0 0 1 6-6zm0 3a3 3 0 1 0 3 3 3 3 0 0 0-3-3z"/>', buy: '<path d="M12 2l2.6 6.4L21 9l-5 4.5L17.5 21 12 17.3 6.5 21 8 13.5 3 9l6.4-.6z"/>',
+  lp: '<path d="M2 14c3-4 5-4 8 0s5 4 8 0l4-3v9H2z"/><path d="M2 8c3-4 5-4 8 0s5 4 8 0l4-3v2l-4 3c-3 4-5 4-8 0s-5-4-8 0z"/>', team: '<path d="M12 2l8 4.5v9L12 20l-8-4.5v-9z" opacity=".55"/><circle cx="12" cy="11" r="3.2"/><circle cx="12" cy="2.8" r="1.8"/><circle cx="19.5" cy="15" r="1.8"/><circle cx="4.5" cy="15" r="1.8"/>',
+  rules: '<path d="M4 4h7a3 3 0 0 1 3 3v14a3 3 0 0 0-3-3H4zM20 4h-3a3 3 0 0 0-3 3v14a3 3 0 0 1 3-3h3z"/>' };
 function nav() {
   const items = [['home', 'nav_home'], ['buy', 'nav_buy'], ['lp', 'nav_lp']];
   if (PROMO) items.push(['team', 'nav_team']);
   items.push(['rules', 'nav_rules']);
-  return `<nav>${items.map(([k, l]) => `<a data-act="go" data-p="${k}" class="${S.page === k || (k === 'buy' && S.page === 'node') ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICON[k]}</svg>${t(l)}</a>`).join('')}</nav>`;
+  const on = (k) => S.page === k || (k === 'buy' && S.page === 'node');
+  if (LAY === 's') return `<nav class="nav-s">${items.map(([k, l]) => `<a data-act="go" data-p="${k}" class="${on(k) ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="currentColor">${ICON_S[k]}</svg><span>${t(l)}</span></a>`).join('')}</nav>`;
+  return `<nav class="nav-o">${items.map(([k, l]) => `<a data-act="go" data-p="${k}" class="${on(k) ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICON_O[k]}</svg>${t(l)}</a>`).join('')}</nav>`;
 }
 function header() {
   const net = S.account ? `<span class="pill">${short(S.account)}</span>` : '';
@@ -472,23 +483,21 @@ function histBlock(titleKey, cats) {
 
 function liveOrders() { return (S.d.orders || []).filter((o) => !o.settled); }
 function lockedTotal(d) { return (d.locks || []).filter((x) => !x.sold).reduce((a, x) => a + x.amount, 0n); }
-function pageHome() {
-  if (!S.account) return landing();
-  const d = S.d; if (!S.ready || !d.m) return `<div class="card center muted">${t('loading')}</div>`;
-  const m = d.m; let h = '';
-  if (!m.registered) h += `<div class="card"><div class="muted sm">${t('register_hint')}</div><button class="btn dark" data-act="register" style="margin-top:10px">${t('register_btn')}</button></div>`;
-  h += assetsCard(d);
+function quotaCard(m) {
   const cap = m.invested * 2n;
   const pct = cap > 0n ? Number((m.income * 10000n) / cap) / 100 : 0;
-  h += `<div class="card"><div class="row muted sm"><span>${t('quota_title')}</span><span>${t('round', { n: m.round })}</span></div>
+  return `<div class="card"><div class="row muted sm"><span>${t('quota_title')}</span><span>${t('round', { n: m.round })}</span></div>
     <div class="big-n">${num(m.income)} <small>/ ${num(cap)} U</small></div>${bar(pct)}
     <div class="row sm"><span class="muted">${t('invested', { x: num(m.invested) })}</span><span class="teal">${t('remain', { x: num(cap > m.income ? cap - m.income : 0n) })}</span></div></div>`;
-  h += reinvestCard(d);
-  if (d.nodes > 0n) {
-    const ncap = d.nodes * 300n * E18;
-    h += `<div class="card"><div class="row muted sm"><span>${t('node_quota', { n: d.nodes })}</span><span>${t('dividend')}</span></div>
-      <div class="big-n m">${num(d.nodeEarned)} <small>/ ${num(ncap)} U</small></div>${bar(ncap > 0n ? Number((d.nodeEarned * 10000n) / ncap) / 100 : 0, '#5EEAD4')}</div>`;
-  }
+}
+function nodeCard(d) {
+  if (!(d.nodes > 0n)) return '';
+  const ncap = d.nodes * 300n * E18;
+  return `<div class="card"><div class="row muted sm"><span>${t('node_quota', { n: d.nodes })}</span><span>${t('dividend')}</span></div>
+    <div class="big-n m">${num(d.nodeEarned)} <small>/ ${num(ncap)} U</small></div>${bar(ncap > 0n ? Number((d.nodeEarned * 10000n) / ncap) / 100 : 0, '#5EEAD4')}</div>`;
+}
+function ordersBlock(d) {
+  let h = '';
   const manual = S.mode === 'manual';
   const lv = liveOrders().slice().reverse();
   const totInv = lv.reduce((x, o) => x + o.size, 0n), totTok = lv.reduce((x, o) => x + o.tracked, 0n);
@@ -503,25 +512,46 @@ function pageHome() {
     if (manual) { const todo = lv.filter((o) => !o.closed && !o.boughtToday); h += `<button class="btn dark big" data-act="buytoday" ${todo.length ? '' : 'disabled'}>${t('btn_buy_today')}</button>`; }
     lv.forEach((o) => { h += orderCard(o); });
   }
-  h += lockCard(d);
+  return h;
+}
+function divCard(d) {
   const bm = d.bonusMonths || [], anyDiv = d.pLP > 0n || d.pHold > 0n || d.pNode > 0n || bm.length > 0;
-  h += `<div class="card"><div class="h3">${t('my_div')}</div>
+  return `<div class="card"><div class="h3">${t('my_div')}</div>
     ${divRow(t('lp_div'), d.pLP, 'BNB', d.units > 0n && d.lpVal < 200n * E18)}${divRow(t('hold_div'), d.pHold, 'BNB', false)}${divRow(t('node_div'), d.pNode, BRAND, false)}
     ${PROMO ? `<div class="row"><span class="muted">${t('bonus_last')}</span><span class="teal">${num(d.bonusTotal || 0n)} U</span></div>` : ''}
     <button class="btn ${anyDiv ? 'gold' : 'dark'}" data-act="claimall" ${anyDiv ? '' : 'disabled'} style="margin-top:6px">${t('claim_all')}</button></div>`;
-  h += histBlock('hs_daily', ['daily']) + histBlock('hs_sell', ['sell']) + histBlock('hs_claim', ['lpclaim', 'holdclaim', 'nodeclaim', 'bonus']) + histBlock('hs_reinv', ['reinv', 'reinvadd']);
+}
+function histAll() { return histBlock('hs_daily', ['daily']) + histBlock('hs_sell', ['sell']) + histBlock('hs_claim', ['lpclaim', 'holdclaim', 'nodeclaim', 'bonus']) + histBlock('hs_reinv', ['reinv', 'reinvadd']); }
+function pageHome() {
+  if (!S.account) return landing();
+  const d = S.d; if (!S.ready || !d.m) return `<div class="card center muted">${t('loading')}</div>`;
+  const m = d.m; let h = '';
+  if (!m.registered) h += `<div class="card"><div class="muted sm">${t('register_hint')}</div><button class="btn dark" data-act="register" style="margin-top:10px">${t('register_btn')}</button></div>`;
+  if (LAY === 'o') {
+    h += priceCardO() + tilesO(d, m) + assetsCard(d) + quotaCard(m) + reinvestCard(d) + nodeCard(d) + ordersBlock(d) + lockCard(d) + divCard(d) + histAll();
+  } else {
+    h += heroS(d) + stripS() + segS();
+    const tb = S.sTab || 'assets';
+    if (tb === 'assets') h += assetsCard(d, true) + lockCard(d) + divCard(d);
+    else if (tb === 'quota') h += quotaCard(m) + nodeCard(d);
+    else if (tb === 'reinv') h += reinvestCard(d);
+    else h += ordersBlock(d) + histAll();
+  }
   return h;
 }
-function assetsCard(d) {
+function assetsTotal(d) {
   const uv = (v) => (d.bnbU ? d.bnbU(v) : 0n);
   const lv = liveOrders();
   const tokTot = lv.reduce((x, o) => x + o.tracked, 0n);
   const tokU = d.tokU ? d.tokU(tokTot) : 0n, lockU = d.tokU ? d.tokU(lockedTotal(d)) : 0n, lpU = d.lpVal || 0n;
   const divB = (d.pLP || 0n) + (d.pHold || 0n), divU = uv(divB) + (d.tokU ? d.tokU(d.pNode || 0n) : 0n);
-  const total = (d.usdtBal || 0n) + uv(d.bnbBal || 0n) + tokU + lockU + lpU + divU + (d.reinv || 0n);
+  return { total: (d.usdtBal || 0n) + uv(d.bnbBal || 0n) + tokU + lockU + lpU + divU + (d.reinv || 0n), uv, tokTot, tokU, lockU, lpU, divB, divU };
+}
+function assetsCard(d, noHead) {
+  const { total, uv, tokTot, tokU, lockU, lpU, divB, divU } = assetsTotal(d);
   const row = (k, a, u) => `<div class="row"><span class="muted">${t(k)}</span><span>${a}<div class="xs teal" style="text-align:right">≈ ${num(u)} U</div></span></div>`;
-  return `<div class="card hero"><div class="row muted sm"><span>${t('asset_title')}</span></div>
-    <div class="big-n">${num(total)} <small>U</small></div>
+  return `<div class="card hero">${noHead ? '' : `<div class="row muted sm"><span>${t('asset_title')}</span></div>
+    <div class="big-n">${num(total)} <small>U</small></div>`}
     ${row('asset_usdt', num(d.usdtBal || 0n) + ' USDT', d.usdtBal || 0n)}
     ${row('asset_bnb', num(d.bnbBal || 0n, 4) + ' BNB', uv(d.bnbBal || 0n))}
     ${row('asset_ever', num(tokTot, 0) + ' ' + BRAND, tokU)}
@@ -541,7 +571,8 @@ function reinvestCard(d) {
     <div class="xs muted" style="line-height:1.6">${t('reinv_note')}</div>
     ${ok ? `<div class="inp"><input id="reamt" inputmode="decimal" value="${esc(S.reAmt)}"><span class="muted">U</span><span class="tab sm-t" data-act="remax">MAX</span></div>
     <div class="xs teal">${t('reinv_gain', { x: num(BigInt(Math.floor((parseFloat(S.reAmt) || 0) * 1000)) * 2n * E18 / 1000n) })}</div>
-    <button class="btn gold big" data-act="reinvgo">${t('reinv_btn')}</button>` : `<div class="xs warn">${t('reinv_need')}</div>`}</div>`;
+    <button class="btn gold big" data-act="reinvgo">${t('reinv_btn')}</button>` : `<div class="xs warn">${t('reinv_short', { x: num(50n * E18 - bal) })}</div>
+    <button class="btn dark big" disabled>${t('reinv_btn')}</button>`}</div>`;
 }
 function lockCard(d) {
   const items = (d.locks || []);
@@ -569,8 +600,138 @@ function sellPanel(total) {
     <button class="btn gold big" data-act="sellgo">${t('confirm_sell')}</button></div>`;
 }
 
+// ------------------------------------------------------------------ 版面和币价图
+// Orbit = 'o'（图表型首页）；Spira = 's'（资产型首页）
+const LAY = PROMO ? 'o' : 's';
+document.documentElement.classList.add('lay-' + LAY);
+
+const SYNC_T = ethers.id('Sync(uint112,uint112)');
+const PHK = () => PFX + 'ph2_' + CHAIN_ID + '_' + A.pair;
+function fmtPrice(u) {
+  if (!u || !isFinite(u)) return '0';
+  const dp = u >= 1 ? 4 : Math.min(18, Math.ceil(-Math.log10(u)) + 3);
+  return u.toFixed(dp).replace(/0+$/, '').replace(/\.$/, '');
+}
+function curPriceU() {
+  const d = S.d; if (!d.rToken || !d.rBnb || !d.bnbPrice) return 0;
+  return (Number(d.rBnb) / Number(d.rToken)) * Number(ethers.formatUnits(d.bnbPrice, 18));
+}
+const chgText = (v) => (v > 0.04 ? '▲ +' + v.toFixed(1) + '%' : v < -0.04 ? '▼ ' + v.toFixed(1) + '%' : '0%');
+const chgCls = (v) => (v > 0.04 ? 'up' : v < -0.04 ? 'down' : '');
+
+// 价格历史：读池子的 Sync 事件（每次买卖都会有一条），本地缓存，每次只补新的
+async function loadPriceHist() {
+  if (!configured || S.phLoading) return;
+  S.phLoading = true;
+  try {
+    let c = { last: NET.startBlock - 1, pts: [] };
+    try { const x = JSON.parse(localStorage.getItem(PHK()) || 'null'); if (x && Array.isArray(x.pts)) c = x; } catch (e) {}
+    S.ph = c;
+    const t0 = await safe(R.pair.token0(), null); if (!t0) return;
+    const k0 = t0.toLowerCase() === A.token.toLowerCase();
+    const head = await rp.getBlockNumber();
+    S.phHead = head;
+    const jobs = [];
+    for (let f = c.last + 1; f <= head; f += 20000) jobs.push([f, Math.min(head, f + 19999)]);
+    const getL = async (a, b, depth) => {
+      try { return await rp.getLogs({ address: A.pair, topics: [SYNC_T], fromBlock: a, toBlock: b }); }
+      catch (e) {
+        if (b - a < 1500 || depth > 4) throw e;
+        const m = Math.floor((a + b) / 2);
+        return (await getL(a, m, depth + 1)).concat(await getL(m + 1, b, depth + 1));
+      }
+    };
+    const out = [];
+    for (let i = 0; i < jobs.length; i += 4) {
+      const part = await Promise.all(jobs.slice(i, i + 4).map((j) => getL(j[0], j[1], 0)));
+      part.forEach((ls) => ls.forEach((l) => {
+        const r0 = BigInt('0x' + l.data.slice(2, 66)), r1 = BigInt('0x' + l.data.slice(66, 130));
+        const rt = k0 ? r0 : r1, rw = k0 ? r1 : r0;
+        if (rt > 0n) out.push([l.blockNumber, Number(rw) / Number(rt)]);
+      }));
+    }
+    c.pts = c.pts.concat(out); c.last = head;
+    if (c.pts.length > 2000) { const k = Math.ceil(c.pts.length / 2000); c.pts = c.pts.filter((_, i) => i % k === 0 || i === c.pts.length - 1); }
+    try { localStorage.setItem(PHK(), JSON.stringify(c)); } catch (e) {}
+    S.ph = c; S.phOk = true; render();
+    if (!S.bps) { // 出块速度（用来把「1天/7天/30天」换成区块数）；取不到就用默认值，不影响画图
+      try {
+        const back = Math.max(1, head - 20000);
+        const lim = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 6000))]);
+        const [b1, b0] = await lim(Promise.all([rp.getBlock(head), rp.getBlock(back)]));
+        if (b1 && b0 && b1.timestamp > b0.timestamp) { S.bps = (head - back) / (b1.timestamp - b0.timestamp); render(); }
+      } catch (e) {}
+    }
+  } catch (e) { S.phErr = true; } finally { S.phLoading = false; }
+}
+function priceSeries(range) {
+  const bnbP = Number(ethers.formatUnits(S.d.bnbPrice || 0n, 18)), cur = curPriceU();
+  if (!S.ph) { try { const x = JSON.parse(localStorage.getItem(PHK()) || 'null'); if (x && Array.isArray(x.pts)) S.ph = x; } catch (e) {} }
+  const c = S.ph || { pts: [], last: 0 };
+  const head = S.phHead || c.last || 1;
+  const secs = { '1d': 86400, '7d': 604800, '30d': 2592000, all: Infinity }[range] || Infinity;
+  const from = secs === Infinity ? -1 : head - secs * (S.bps || 1.5);
+  let pts = c.pts.filter((p) => p[0] >= from).map((p) => [p[0], p[1] * bnbP]);
+  if (secs !== Infinity) { const before = c.pts.filter((p) => p[0] < from).pop(); if (before) pts.unshift([from, before[1] * bnbP]); }
+  if (cur) pts.push([head, cur]);
+  if (pts.length < 2 && cur) pts = [[0, cur], [1, cur]];
+  const first = pts[0] ? pts[0][1] : 0;
+  return { pts, cur, chg: first > 0 ? ((cur - first) / first) * 100 : 0, empty: c.pts.length === 0 };
+}
+function chartSvg(w, h, pts, id) {
+  if (!pts.length) return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}"></svg>`;
+  if (pts.length > 140) { const k = Math.ceil(pts.length / 140); pts = pts.filter((_, i) => i % k === 0 || i === pts.length - 1); }
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (y1 - y0 <= y1 * 1e-9) { y0 = y1 * 0.9; y1 = y1 * 1.1; }
+  const pad = (y1 - y0) * 0.12; y0 -= pad; y1 += pad;
+  const X = (b) => (x1 === x0 ? 0 : ((b - x0) / (x1 - x0)) * w), Y = (v) => h - ((v - y0) / (y1 - y0)) * (h - 6) - 3;
+  const line = pts.map((p) => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--a)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--a)" stop-opacity="0"/></linearGradient></defs>
+    <g style="stroke:rgba(255,255,255,.12)" stroke-width="1"><line x1="0" y1="${h * 0.25}" x2="${w}" y2="${h * 0.25}" vector-effect="non-scaling-stroke"/><line x1="0" y1="${h * 0.5}" x2="${w}" y2="${h * 0.5}" vector-effect="non-scaling-stroke"/><line x1="0" y1="${h * 0.75}" x2="${w}" y2="${h * 0.75}" vector-effect="non-scaling-stroke"/></g>
+    <polygon points="0,${h} ${line} ${w},${h}" fill="url(#${id})"/><polyline points="${line}" fill="none" style="stroke:var(--a)" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+// ---- Orbit 首页：大图表 + 四个方块
+function priceCardO() {
+  const r = S.pRange || '7d', s = priceSeries(r), p = fmtPrice(s.cur);
+  const ranges = [['1d', 'p_1d'], ['7d', 'p_7d'], ['30d', 'p_30d'], ['all', 'p_all']];
+  return `<div class="card pc"><div class="muted sm">${BRAND} ${t('price_title')}</div>
+    <div class="row" style="align-items:baseline"><span class="pr ${p.length > 14 ? 'pr-s' : ''}">${p}</span><span class="chg ${chgCls(s.chg)}">${chgText(s.chg)}</span></div>
+    ${chartSvg(370, 170, s.pts, 'pcg')}
+    ${s.empty ? `<div class="xs muted">${t('no_trades')}</div>` : ''}
+    <div class="row g8">${ranges.map(([k, l]) => `<span class="tab sm-t ${r === k ? 'on' : ''}" data-act="prange" data-v="${k}">${t(l)}</span>`).join('')}</div></div>`;
+}
+function tilesO(d, m) {
+  const cap = m.invested * 2n;
+  const pool = d.bnbU && d.rBnb ? d.bnbU(2n * d.rBnb) : 0n;
+  return `<div class="tiles"><div class="tile"><span>${t('tile_asset')}</span><b>${num(assetsTotal(d).total)} U</b></div>
+    <div class="tile"><span>${t('pool_val')}</span><b>${num(pool)} U</b></div>
+    <div class="tile"><span>${t('asset_usdt')}</span><b>${num(d.usdtBal || 0n)}</b></div>
+    <div class="tile"><span>${t('quota_short')}</span><b>${num(m.income)} / ${num(cap)}</b></div></div>`;
+}
+// ---- Spira 首页：居中大字 + 币价条 + 分页签
+function heroS(d) {
+  return `<div class="hero-s"><div class="muted">${t('asset_title')}</div><div class="hbig">${num(assetsTotal(d).total)} <small>U</small></div></div>`;
+}
+function stripS() {
+  const s = priceSeries('7d'), p = fmtPrice(s.cur);
+  return `<div class="strip-s"><div><div class="muted xs">${BRAND} ${t('price_title')}</div><b class="${p.length > 14 ? 'pr-s' : ''}">${p}</b></div><div class="sp">${chartSvg(150, 46, s.pts, 'spg')}</div><b class="chg ${chgCls(s.chg)}">${chgText(s.chg)}</b></div>`;
+}
+function segS() {
+  const tb = S.sTab || 'assets';
+  return `<div class="seg-s">${[['assets', 'tab_assets'], ['quota', 'tab_quota'], ['reinv', 'tab_reinv'], ['orders', 'tab_orders']].map(([k, l]) => `<span class="${tb === k ? 'on' : ''}" data-act="stab" data-v="${k}">${t(l)}</span>`).join('')}</div>`;
+}
+
 function slipRow() { return ''; }
 function buyValueU() { const a = parseFloat(S.buyAmt) || 0; if (S.payUsdt) return a; const p = S.d.bnbPrice ? Number(ethers.formatUnits(S.d.bnbPrice, 18)) : 0; return a * p; }
+function buyOk() { const v = buyValueU(); return v >= 50.5 || (S.payUsdt && v >= 50); }
+function updBuy() {
+  const ok = buyOk(), b = $('#buybtn'); if (b) b.disabled = !ok;
+  const hnt = $('#buyhint'); if (hnt) hnt.style.visibility = ok ? 'hidden' : 'visible';
+  const s3 = $('#step3'); if (s3) s3.classList.toggle('on', ok);
+}
 function pageBuy() {
   const tabs = `<div class="row g8"><span class="tab ${S.page === 'buy' ? 'on' : ''}" data-act="go" data-p="buy">${t('buy_ever')}</span><span class="tab ${S.page === 'node' ? 'on' : ''}" data-act="go" data-p="node">${t('buy_node')}</span></div>`;
   if (!S.account) return tabs + connectCard();
@@ -580,26 +741,35 @@ function pageBuy() {
   const spon = member ? d.sponsor : getRef() || ZERO;
   const manual = S.mode === 'manual';
   const cur = S.payUsdt ? 'USDT' : 'BNB';
-  return tabs + `<div class="card"><div class="row g8"><span class="tab ${S.payUsdt ? 'on' : ''}" data-act="paytoken" data-v="1">${t('pay_usdt')}</span><span class="tab ${S.payUsdt ? '' : 'on'}" data-act="paytoken" data-v="0">${t('pay_bnb')}</span></div>
+  const ok = buyOk();
+  const steps = LAY === 's' ? `<div class="stepper"><span class="on"><b>1</b>${t('step1')}</span><u></u><span class="on"><b>2</b>${t('step2')}</span><u></u><span id="step3" class="${ok ? 'on' : ''}"><b>3</b>${t('step3')}</span></div>` : '';
+  const pay = LAY === 's'
+    ? `<div class="seg-s"><span class="${S.payUsdt ? 'on' : ''}" data-act="paytoken" data-v="1">${t('pay_usdt')}</span><span class="${S.payUsdt ? '' : 'on'}" data-act="paytoken" data-v="0">${t('pay_bnb')}</span></div>`
+    : `<div class="row g8"><span class="tab ${S.payUsdt ? 'on' : ''}" data-act="paytoken" data-v="1">${t('pay_usdt')}</span><span class="tab ${S.payUsdt ? '' : 'on'}" data-act="paytoken" data-v="0">${t('pay_bnb')}</span></div>`;
+  return tabs + steps + `<div class="card amtcard">${pay}
     <label class="muted sm" for="amt">${S.payUsdt ? t('amount_usdt') : t('amount_bnb')}</label>
     <div class="inp"><input id="amt" inputmode="decimal" placeholder="0" value="${esc(S.buyAmt)}"><span class="muted">${cur}</span></div>
     <div class="xs muted">${S.payUsdt ? t('balance', { x: num(d.usdtBal) }) : t('balance_bnb', { x: num(d.bnbBal, 4) })}</div>
-    <div class="xs teal" id="buyval">${buyValText()}</div></div>
+    <div class="xs teal" id="buyval">${buyValText()}</div>
+    <div class="sm warn" id="buyhint" style="visibility:${ok ? 'hidden' : 'visible'}">${t('min50_hint')}</div></div>
     <div class="card" id="alloc">${allocHtml()}</div>
     ${PROMO ? `<div class="card"><div class="row"><span class="muted">${t('sponsor')}</span><span>${spon === ZERO ? t('none') : short(spon)}</span></div></div>` : ''}
     <div class="card"><div class="row"><b>${t('mode_title')}</b></div>
       <div class="row g8"><span class="tab ${!manual ? 'on' : ''}" data-act="mode" data-v="auto">${t('auto')}</span><span class="tab ${manual ? 'on' : ''}" data-act="mode" data-v="manual">${t('manual')}</span></div>
       <div class="xs muted">${t('mode_note')}</div></div>
     <div class="xs muted">${t('tax_note')}</div>
-    <button class="btn gold big" data-act="buygo">${t('confirm_buy')}</button>` + histBlock('hs_buy', ['buy', 'reg']);
+    <button class="btn gold big" id="buybtn" data-act="buygo" ${ok ? '' : 'disabled'}>${t('confirm_buy')}</button>` + histBlock('hs_buy', ['buy', 'reg']);
 }
 function buyValText() { const u = buyValueU(); if (!u) return ''; return t('buy_value', { x: flN(u, 2).toLocaleString(LOCALES[S.lang] || 'en-US', { maximumFractionDigits: 2 }) }); }
 function allocHtml() {
   const u = buyValueU(), cur = S.payUsdt ? 'USDT' : 'BNB', a = parseFloat(S.buyAmt) || 0;
-  const f = (p) => flN((a * p) / 100, S.payUsdt ? 3 : 5).toLocaleString(LOCALES[S.lang] || 'en-US', { maximumFractionDigits: S.payUsdt ? 3 : 5 });
+  const f = (pc) => flN((a * pc) / 100, S.payUsdt ? 3 : 5).toLocaleString(LOCALES[S.lang] || 'en-US', { maximumFractionDigits: S.payUsdt ? 3 : 5 });
   const rows = PROMO ? [['a_order', 69], ['a_direct', 10], ['a_bonus', 20], ['a_lock', 1]] : [['a_order', 99], ['a_lock', 1]];
-  return `<div class="h3">${t('alloc', { x: flN(u, 2).toLocaleString(LOCALES[S.lang] || 'en-US', { maximumFractionDigits: 2 }) })}</div>
-    ${rows.map(([k, p]) => `<div class="row"><span>${t(k, { p })}</span><span>${f(p)} ${cur}</span></div>`).join('')}`;
+  const title = `<div class="h3">${t('alloc', { x: flN(u, 2).toLocaleString(LOCALES[S.lang] || 'en-US', { maximumFractionDigits: 2 }) })}</div>`;
+  const cols = LAY === 'o' ? ['#22E5F0', '#6C7BFF', '#9FF5C8', '#FFB020'] : ['linear-gradient(90deg,#22E5F0,#6C7BFF)', '#F9DE5B'];
+  const line = (k, pc, i) => `<div class="row"><span><em class="dot" style="background:${cols[i]}"></em>${t(k, { p: pc })}</span><span>${f(pc)} ${cur}</span></div>`;
+  if (LAY === 'o') return title + `<div class="abar">${rows.map(([k, pc], i) => `<i style="width:${pc}%;background:${cols[i]}"></i>`).join('')}</div>` + rows.map(([k, pc], i) => line(k, pc, i)).join('');
+  return title + `<div class="row" style="gap:16px"><div class="donut"></div><div class="flex1" style="display:flex;flex-direction:column;gap:8px">${rows.map(([k, pc], i) => line(k, pc, i)).join('')}</div></div>`;
 }
 function pageNode() {
   const d = S.d; const q = Math.max(1, parseInt(S.nodeQty) || 1);
@@ -1072,6 +1242,8 @@ document.addEventListener('click', async (ev) => {
   if (a === 'langmenu') { menu.hidden = !menu.hidden; S.langOpen = !menu.hidden; return; }
   if (a === 'lang') { const v = el.dataset.l; S.lang = v; S.langOpen = false; try { localStorage.setItem(PFX + 'lang', v); } catch (e) {} document.documentElement.lang = LOCALES[v]; render(); return; }
   if (a === 'go') { S.page = el.dataset.p; S.sellOpen = false; location.hash = '#' + S.page; render(); window.scrollTo(0, 0); if (S.page === 'team' && S.account && !S.team) loadTeam(); return; }
+  if (a === 'stab') { S.sTab = v; render(); return; }
+  if (a === 'prange') { S.pRange = v; render(); return; }
   if (a === 'connect') return connect();
   if (a === 'copy') { try { await navigator.clipboard.writeText(el.dataset.v); } catch (e) {} toast(t('copied'), 'ok', 1500); return; }
   if (a === 'register') return doRegister();
@@ -1106,7 +1278,7 @@ document.addEventListener('click', async (ev) => {
 document.addEventListener('input', (ev) => {
   const id = ev.target.id;
   if (ev.target.tagName === 'INPUT' && ev.target.inputMode === 'decimal') { const raw = ev.target.value, cut = nn(raw); if (/\d/.test(raw) && cut !== raw && raw.replace(/,/g, '') !== cut && /\.\d{4,}/.test(raw.replace(',', '.'))) ev.target.value = cut; }
-  if (id === 'amt') { S.buyAmt = nn(ev.target.value); const al = $('#alloc'); if (al) al.innerHTML = allocHtml(); const bv = $('#buyval'); if (bv) bv.textContent = buyValText(); }
+  if (id === 'amt') { S.buyAmt = nn(ev.target.value); const al = $('#alloc'); if (al) al.innerHTML = allocHtml(); const bv = $('#buyval'); if (bv) bv.textContent = buyValText(); updBuy(); }
   else if (id === 'reamt') { S.reAmt = nn(ev.target.value); }
   else if (id === 'lprem') { S.lpRemU = nn(ev.target.value); const w = $('#remwarn'), e3 = $('#remest'); if (w) w.textContent = remWarn(); if (e3) e3.textContent = remEst(); document.querySelectorAll('[data-act=lppct]').forEach((x) => x.classList.remove('on')); }
   else if (id === 'lpamt') { S.lpAmt = nn(ev.target.value); const e2 = $('#lpest'); if (e2) e2.textContent = lpEstText(); }
@@ -1128,7 +1300,7 @@ async function boot() {
   await tryRestore();
   if (S.page === 'team' && S.account) loadTeam();
   setInterval(() => { if (S.account && !document.hidden) refresh(); }, 30000);
-  window.__app = { S, refresh, loadTeam };
+  window.__app = { S, refresh, loadTeam, loadPriceHist };
 }
 window.addEventListener('DOMContentLoaded', boot);
 })();

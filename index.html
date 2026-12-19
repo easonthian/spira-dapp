@@ -108,7 +108,7 @@ nav a.on{color:var(--gold)}
 <style>
 /* ===== neon theme (auto-generated per project) ===== */
 :root{--bg:#0A0614;--card:rgba(14,20,44,.72);--bd:rgba(255,92,208,.28);--gold:#FF5CD0;--teal:#FFD1F0;--mut:#9BA6CC;--nav:rgba(8,12,28,.92);--red:#FF6B8A;--a:#FF5CD0;--b:#8B5CF6;--rgb:255,92,208}
-html,body{font-family:"Inter","SF Pro Display",-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;letter-spacing:.1px}
+html,body{font-family:"Times New Roman",Times,serif;letter-spacing:.1px}
 body{background:
  radial-gradient(700px 420px at 85% -80px,rgba(139,92,246,.30),transparent 70%),
  radial-gradient(640px 420px at -10% 8%,rgba(255,92,208,.22),transparent 70%),
@@ -150,13 +150,72 @@ nav a.on svg{filter:drop-shadow(0 0 6px rgba(255,92,208,.9))}
 .sheet{background:linear-gradient(180deg,#121A3C,#080C1E);border-top:1px solid rgba(255,92,208,.5);box-shadow:0 -10px 40px rgba(255,92,208,.2)}
 .toast{background:#0E1636;border-color:rgba(255,92,208,.4)}
 .muted{color:#9BA6CC}.warn{color:#FFC857}.teal{color:var(--teal)}
+
+/* ===== 字号放大（方便老人家看） ===== */
+html,body{font-size:18px}
+.sm{font-size:16px}.xs{font-size:14px}.h2{font-size:25px}.h3{font-size:20px}
+.big-n{font-size:34px}.big-n.m{font-size:27px}.big-n small{font-size:16px}
+.btn{font-size:18px}.btn.big{font-size:19px}.tab{font-size:17px}.tab.sm-t{font-size:15px}
+.inp input{font-size:26px}.chip{font-size:14px}.pill{font-size:16px}
+nav a{font-size:16px}nav a svg{width:28px;height:28px}
+.row b,.row>span:last-child{overflow-wrap:anywhere}
+
+/* ===== 共用：价格、涨跌、圆点 ===== */
+.chg{font-weight:700;font-size:22px;color:#fff}.chg.up{color:var(--a)}.chg.down{color:#FFB020}
+.dot{display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:8px;vertical-align:-1px}
+.btn.big:disabled{background:rgba(255,255,255,.08);color:#8d93ad;box-shadow:none}
+
+/* ===== Orbit：图表型、直角感、线条图标、青色底线 ===== */
+.lay-o .card{border-radius:14px}
+.lay-o .pc .pr{font-size:42px;font-weight:700;color:#fff;letter-spacing:0}
+.lay-o .pc .pr-s{font-size:30px}
+.lay-o .pc svg{display:block;margin:4px 0}
+.lay-o .tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lay-o .tile{border:1px solid rgba(255,92,208,.35);border-radius:12px;padding:12px;background:rgba(10,18,48,.8);display:flex;flex-direction:column;gap:2px}
+.lay-o .tile span{color:#C8D1F0;font-size:15px}.lay-o .tile b{font-size:23px;color:#fff;overflow-wrap:anywhere}
+.lay-o .abar{display:flex;height:22px;border-radius:11px;overflow:hidden;margin:2px 0 6px}.lay-o .abar i{display:block}
+.lay-o nav.nav-o{border-top:2px solid var(--a)}
+.lay-o nav.nav-o a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 0 12px}
+
+/* ===== Spira：资产型、圆润、实心图标、浮动底栏 ===== */
+.lay-s #app{padding-bottom:104px}
+.lay-s .card{border-radius:24px;border:2px solid rgba(255,92,208,.35)}
+.lay-s .row{border-bottom:0}
+.lay-s .hero-s{text-align:center;margin-top:4px}
+.lay-s .hero-s .hbig{font-size:54px;font-weight:700;background:linear-gradient(180deg,#fff,#FFC4EE);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 16px rgba(255,92,208,.45));overflow-wrap:anywhere}
+.lay-s .hero-s .hbig small{font-size:24px;-webkit-text-fill-color:#FFC4EE}
+.lay-s .strip-s{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-radius:44px;border:2px solid rgba(255,92,208,.4);background:rgba(20,8,36,.85)}
+.lay-s .strip-s b{font-size:22px;color:#fff}.lay-s .strip-s .pr-s{font-size:17px}.lay-s .strip-s .sp{width:120px;flex:none}
+.lay-s .strip-s .chg{font-size:19px}
+.lay-s .seg-s{display:flex;border:2px solid rgba(255,92,208,.4);border-radius:16px;overflow:hidden}
+.lay-s .seg-s span{flex:1;text-align:center;padding:11px 0;font-size:18px;color:#E5D3F5;cursor:pointer}
+.lay-s .seg-s span.on{background:linear-gradient(90deg,var(--a),var(--b));color:#14001f;font-weight:700}
+.lay-s .stepper{display:flex;align-items:center;gap:8px;font-size:17px;color:#E5D3F5}
+.lay-s .stepper span{display:flex;align-items:center;gap:6px}
+.lay-s .stepper b{display:inline-block;width:32px;height:32px;line-height:30px;border-radius:50%;text-align:center;border:2px solid rgba(255,92,208,.5)}
+.lay-s .stepper .on b{background:linear-gradient(90deg,var(--a),var(--b));color:#14001f;border-color:transparent}
+.lay-s .stepper u{flex:1;border-top:2px dashed rgba(255,92,208,.45);height:0}
+.lay-s .amtcard .inp{border-radius:30px;justify-content:center}
+.lay-s .amtcard .inp input{text-align:center;font-size:40px;font-weight:700}
+.lay-s .donut{width:112px;height:112px;border-radius:50%;flex:none;position:relative;background:conic-gradient(from 0deg,#22E5F0 0%,#4BB8F8 35%,#6C7BFF 70%,#22E5F0 98.6%,#F9DE5B 99% 100%);filter:drop-shadow(0 0 10px rgba(34,229,240,.5))}
+.lay-s .donut:before{content:"";position:absolute;inset:19px;background:#120820;border-radius:50%}
+.lay-s nav.nav-s{bottom:14px;width:calc(100% - 28px);max-width:452px;border:2px solid rgba(255,92,208,.5);border-radius:44px;background:rgba(26,11,43,.94);padding:6px 8px;gap:2px;justify-content:space-around}
+.lay-s nav.nav-s a{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 14px;border-radius:30px;color:#CDB6E3}
+.lay-s nav.nav-s a span{display:none;font-size:17px}
+.lay-s nav.nav-s a.on{background:linear-gradient(90deg,var(--a),var(--b));color:#14001f;font-weight:700;text-shadow:none}
+.lay-s nav.nav-s a.on span{display:inline}
+.lay-s nav.nav-s a.on svg{filter:none}
+.lay-s nav.nav-s a{flex-direction:row;white-space:nowrap}
+.lay-s nav.nav-s a svg{display:inline-block;margin:0;width:26px;height:26px}
+.lay-s .strip-s .chg{white-space:nowrap}.lay-s .strip-s .sp{width:96px}
+.lay-s .strip-s>div:first-child{min-width:0}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script src="ethers.umd.min.js"></script>
-<script src="i18n.js?v=1"></script>
+<script src="i18n.js?v=2"></script>
 <script src="config.js"></script>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
