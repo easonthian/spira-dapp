@@ -3,6 +3,7 @@ window.APP_CONFIG = {
  "id": "spira",
  "brand": "Spira",
  "promo": false,
+ "dataBase": "https://raw.githubusercontent.com/easonthian/bullishworld-data/main/spira/",
  "active": 56,
  "networks": {
   "56": {
