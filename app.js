@@ -85,6 +85,8 @@ function detectLang() {
   const m = { en: 'en', ms: 'ms', hi: 'hi', vi: 'vi', th: 'th', ja: 'ja', ko: 'ko', id: 'id' };
   return m[n.slice(0, 2)] || 'en';
 }
+// ---- 快要出局提醒的文字（10 种语言）
+try { const XW = {"zh": {"exit_warn": "⚠️ 你的收入快到 2 倍上限了，只剩 {x} U。满了就会出局，订单里的币会被销毁。现在复投或加投入，可以避免出局。", "exit_btn": "去复投"}, "en": {"exit_warn": "⚠️ You are close to the 2x income cap, only {x} U left. When it is full you exit and the tokens in your orders are burned. Reinvest or add more now to avoid exit.", "exit_btn": "Reinvest"}, "th": {"exit_warn": "⚠️ รายได้ของคุณใกล้ถึงเพดาน 2 เท่าแล้ว เหลืออีกเพียง {x} U เมื่อเต็มคุณจะออกจากรอบ และโทเคนในออเดอร์จะถูกเผา ลงทุนซ้ำหรือเพิ่มเงินลงทุนตอนนี้เพื่อหลีกเลี่ยงการออก", "exit_btn": "ลงทุนซ้ำ"}, "ja": {"exit_warn": "⚠️ 収入が上限の2倍に近づいています。残りは {x} U だけです。上限に達すると終了となり、注文内のトークンは焼却されます。今すぐ再投資または追加投資をすれば終了を避けられます。", "exit_btn": "再投資へ"}, "ko": {"exit_warn": "⚠️ 수입이 2배 한도에 거의 도달했습니다. 남은 금액은 {x} U 입니다. 가득 차면 종료되며 주문 안의 토큰은 소각됩니다. 지금 재투자하거나 추가 투자하면 종료를 피할 수 있습니다.", "exit_btn": "재투자하기"}, "hi": {"exit_warn": "⚠️ आपकी आय 2 गुना सीमा के करीब है, सिर्फ़ {x} U बाकी है। भर जाने पर आप बाहर हो जाएँगे और ऑर्डर के टोकन जला दिए जाएँगे। बाहर होने से बचने के लिए अभी री-इन्वेस्ट करें या और निवेश जोड़ें।", "exit_btn": "री-इन्वेस्ट करें"}, "tw": {"exit_warn": "⚠️ 你的收入快到 2 倍上限了，只剩 {x} U。滿了就會出局，訂單裡的幣會被銷毀。現在複投或加投入，可以避免出局。", "exit_btn": "去複投"}, "ms": {"exit_warn": "⚠️ Pendapatan anda hampir mencapai had 2 kali ganda, tinggal {x} U sahaja. Apabila penuh anda keluar dan token dalam pesanan akan dibakar. Labur semula atau tambah pelaburan sekarang untuk mengelak keluar.", "exit_btn": "Labur semula"}, "id": {"exit_warn": "⚠️ Pendapatan Anda hampir mencapai batas 2x, tinggal {x} U. Jika penuh, Anda keluar dan token di dalam order akan dibakar. Reinvest atau tambah investasi sekarang untuk menghindari keluar.", "exit_btn": "Reinvest"}, "vi": {"exit_warn": "⚠️ Thu nhập của bạn sắp chạm giới hạn gấp 2, chỉ còn {x} U. Khi đầy bạn sẽ bị loại và token trong lệnh sẽ bị đốt. Hãy tái đầu tư hoặc đầu tư thêm ngay để tránh bị loại.", "exit_btn": "Tái đầu tư"}}; Object.keys(XW).forEach((l) => { if (I18N[l]) Object.assign(I18N[l], XW[l]); }); } catch (e) {}
 function t(k, p) {
   let s = (I18N[S.lang] && I18N[S.lang][k]) || (S.lang === 'tw' && I18N.zh[k]) || I18N.en[k] || k;
   if (p) for (const x in p) s = s.split('{' + x + '}').join(p[x]);
@@ -573,11 +575,18 @@ function divCard(d) {
     <button class="btn ${anyDiv ? 'gold' : 'dark'}" data-act="claimall" ${anyDiv ? '' : 'disabled'} style="margin-top:6px">${t('claim_all')}</button></div>`;
 }
 function histAll() { return histBlock('hs_daily', ['daily']) + histBlock('hs_sell', ['sell']) + histBlock('hs_claim', ['lpclaim', 'holdclaim', 'nodeclaim', 'bonus']) + histBlock('hs_reinv', ['reinv', 'reinvadd']); }
+function exitWarnCard(m) {
+  if (!m || !m.registered || !(m.invested > 0n)) return '';
+  const left = m.invested * 2n - m.income;
+  if (!(left > 0n && left <= 10n * E18)) return '';
+  return `<div class="card" style="border:1px solid #ff9f43;background:rgba(80,40,0,.55);color:#ffd9a8"><div class="sm" style="line-height:1.5">${t('exit_warn', { x: num(left, 2) })}</div><button class="btn gold" data-act="exitgo" style="margin-top:8px">${t('exit_btn')}</button></div>`;
+}
 function pageHome() {
   if (!S.account) return landing();
   const d = S.d; if (!S.ready || !d.m) return `<div class="card center muted">${t('loading')}</div>`;
   const m = d.m; let h = '';
   if (!m.registered) h += `<div class="card"><div class="muted sm">${t('register_hint')}</div><button class="btn dark" data-act="register" style="margin-top:10px">${t('register_btn')}</button></div>`;
+  h += exitWarnCard(m);
   if (LAY === 'o') {
     h += priceCardO() + burnCard(d) + tilesO(d, m) + assetsCard(d) + quotaCard(m) + reinvestCard(d) + nodeCard(d) + ordersBlock(d) + lockCard(d) + divCard(d) + histAll();
   } else {
@@ -1393,6 +1402,7 @@ document.addEventListener('click', async (ev) => {
   if (a === 'buygo') return doBuy();
   if (a === 'remax') { S.reAmt = fl3(S.d.reinv || 0n); render(); return; }
   if (a === 'reinvgo') return doReinvest();
+  if (a === 'exitgo') { if (LAY !== 'o') { S.sTab = 'reinv'; render(); } setTimeout(() => { const i = document.querySelector('[data-act="reinvgo"]'); if (i) i.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 200); return; }
   if (a === 'locksell') return doLockSell(+el.dataset.id);
   if (a === 'nodeq') { S.nodeQty = Math.max(1, (parseInt(S.nodeQty) || 1) + +v); render(); return; }
   if (a === 'nodego') return doNode();
