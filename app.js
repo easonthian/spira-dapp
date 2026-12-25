@@ -315,11 +315,35 @@ async function ensureAllowance(token, spender, need) {
 const fl3 = (w) => { const x = ethers.formatUnits(w, 18); const [i, f = ''] = x.split('.'); const r = (i + '.' + f.slice(0, 3).padEnd(3, '0')).replace(/0+$/, '').replace(/\.$/, ''); return r === '' ? '0' : r; };
 const todayNum = () => Math.floor(Date.now() / 1000 / 86400);
 const ORDER_PCT = PROMO ? 69n : 99n; // 每笔买入里排队每日买币的比例
+// ---- 全网销毁：累计 = 死亡地址余额（链上实时）；昨日 = 同步程序存的 burn.json（按马来西亚时间分天）
+let BF = { d: null, t: 0 };
+async function burnYesterday() {
+  if (!BF.d || Date.now() - BF.t > 300000) {
+    const cfg = ((typeof window !== 'undefined' && window.APP_CONFIG) || {});
+    const urls = (cfg.dataBase ? [cfg.dataBase + 'burn.json'] : []).concat(['burn.json']);
+    for (const u of urls) {
+      try {
+        const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }); if (!r.ok) continue;
+        const f = await r.json();
+        if (!f || f.v !== 1 || Number(f.chain) !== CHAIN_ID || !f.days || String(f.token || '').toLowerCase() !== String(A.token).toLowerCase()) continue;
+        BF = { d: f, t: Date.now() }; break;
+      } catch (e) {}
+    }
+  }
+  if (!BF.d) return null;
+  const day = Math.floor((Date.now() / 1000 + 28800) / 86400) - 1;
+  return BigInt(BF.d.days[String(day)] || '0');
+}
+function burnCard(d) {
+  d = d || S.d || {};
+  const v = (x) => (x == null ? '—' : num(x, 0));
+  return `<div class="card"><div class="row muted sm"><span>${t('burn_h')}</span></div><div class="row"><div><div class="xs muted">${t('burn_total')}</div><div class="big-n m">${v(d.burned)} <small>${BRAND}</small></div></div><div style="text-align:right"><div class="xs muted">${t('burn_yest')}</div><div class="big-n m">${v(d.burnYest)} <small>${BRAND}</small></div></div></div></div>`;
+}
 async function loadPublic() {
   if (!configured) return;
   const d = S.d;
-  const [bp0, rs, t0] = await Promise.all([safe(R.guard.bnbPrice(), d.bnbPrice || 0n), safe(R.pair.getReserves(), null), safe(R.pair.token0(), null)]);
-  d.bnbPrice = bp0;
+  const [bp0, rs, t0, burned0, burnY] = await Promise.all([safe(R.guard.bnbPrice(), d.bnbPrice || 0n), safe(R.pair.getReserves(), null), safe(R.pair.token0(), null), safe(R.token.balanceOf('0x000000000000000000000000000000000000dEaD'), d.burned), safe(burnYesterday(), null)]);
+  d.bnbPrice = bp0; d.burned = burned0; if (burnY !== null) d.burnYest = burnY;
   if (rs && t0) { const k0 = t0.toLowerCase() === A.token.toLowerCase(); d.rToken = k0 ? rs[0] : rs[1]; d.rBnb = k0 ? rs[1] : rs[0]; }
 }
 async function loadUser() {
@@ -481,7 +505,7 @@ function bar(pct, col) { return `<div class="bar"><div style="width:${Math.max(0
 function landing() {
   const f = [['◎', 'f1h', 'f1p'], ['◆', 'f2h', 'f2p'], ['★', 'f3h', 'f3p'], ['▲', 'f4h', 'f4p']];
   return `<div class="hero-top"><img src="logo.png" alt="${BRAND}" class="hero-ring"><div class="word3d" style="font-size:54px">${BRAND.toUpperCase()}</div><div class="tag">${t('hero_tag')}</div></div>`
-    + f.map(([ic, h, p]) => `<div class="card"><div class="feat"><div class="ic">${ic}</div><div><b>${t(h)}</b><p>${t(p)}</p></div></div></div>`).join('') + connectCard();
+    + f.map(([ic, h, p]) => `<div class="card"><div class="feat"><div class="ic">${ic}</div><div><b>${t(h)}</b><p>${t(p)}</p></div></div></div>`).join('') + burnCard(S.d) + connectCard();
 }
 const lc = (x) => String(x || '').toLowerCase();
 
@@ -500,7 +524,7 @@ function histCat(r) {
 }
 function histBlock(titleKey, cats) {
   const h = S.hist;
-  const rows = h ? h.rows.filter((r) => cats.includes(histCat(r))).map((r) => ({ r, tx: histText(r) })).filter((x) => x.tx) : [];
+  const rows = h ? h.rows.filter((r) => cats.includes(histCat(r)) || (r.k === 'order:Bought' && r.a[3] === 'true' && cats.includes('sell'))).map((r) => ({ r, tx: histText(r) })).filter((x) => x.tx) : [];
   const open = S.hOpen[titleKey], lim = open ? 200 : 5;
   const row = ({ r, tx }) => `<div class="hrow"><span style="flex:1">${esc(tx)}<div class="xs muted">${h.ts[r.b] ? new Date(h.ts[r.b] * 1000).toLocaleString(LOCALES[S.lang] || 'en-US') : '#' + r.b}</div></span><a target="_blank" rel="noopener" href="${NET.explorer}/tx/${esc(r.tx)}">${t('view')}</a></div>`;
   return `<div class="card"><div class="row"><div class="h3">${t(titleKey)}</div><span class="tab sm-t" data-act="histrefresh">${t('h_refresh')}</span></div>
@@ -555,11 +579,11 @@ function pageHome() {
   const m = d.m; let h = '';
   if (!m.registered) h += `<div class="card"><div class="muted sm">${t('register_hint')}</div><button class="btn dark" data-act="register" style="margin-top:10px">${t('register_btn')}</button></div>`;
   if (LAY === 'o') {
-    h += priceCardO() + tilesO(d, m) + assetsCard(d) + quotaCard(m) + reinvestCard(d) + nodeCard(d) + ordersBlock(d) + lockCard(d) + divCard(d) + histAll();
+    h += priceCardO() + burnCard(d) + tilesO(d, m) + assetsCard(d) + quotaCard(m) + reinvestCard(d) + nodeCard(d) + ordersBlock(d) + lockCard(d) + divCard(d) + histAll();
   } else {
     h += heroS(d) + stripS() + segS();
     const tb = S.sTab || 'assets';
-    if (tb === 'assets') h += assetsCard(d, true) + lockCard(d) + divCard(d);
+    if (tb === 'assets') h += assetsCard(d, true) + burnCard(d) + lockCard(d) + divCard(d);
     else if (tb === 'quota') h += quotaCard(m) + nodeCard(d);
     else if (tb === 'reinv') h += reinvestCard(d);
     else h += ordersBlock(d) + histAll();
@@ -1131,18 +1155,18 @@ function histText(r) {
   if (kind === 'ledger') return t('h_invest', { a: n(2) });
   if (kind === 'entryRef') {
     if (name === 'Bought') return BigInt(a[6]) > 0n ? t('h_reward', { a: n(6) }) : null;
-    if (name === 'Reinvested') return t('h_reinv', { a: n(1) });
-    return t('h_reinvadd', { a: n(1) });
+    if (name === 'Reinvested') return '− ' + t('h_reinv', { a: n(1) });
+    return '+ ' + t('h_reinvadd', { a: n(1) });
   }
-  if (kind === 'lpm' && name === 'LiquidityAdded') return t('h_lp_add', { a: n(1, 4) });
-  if (kind === 'lpm') return t('h_lp_rm', { a: n(2, 4) });
+  if (kind === 'lpm' && name === 'LiquidityAdded') return '+ ' + t('h_lp_add', { a: n(1, 4) });
+  if (kind === 'lpm') return '− ' + t('h_lp_rm', { a: n(2, 4) });
   if (kind === 'nodes') return t('h_node', { a: a[1], b: n(2) });
   if (kind === 'dist') return t('h_claim' + a[0], { a: n(2, a[0] === '2' ? 0 : 5) });
   if (kind === 'bonus') return t('h_bonus', { a: n(2) });
   if (kind === 'lock') return name === 'Locked' ? t('h_locked', { a: n(2, 0) }) : t('h_lock_sold', { a: n(2, 0), b: n(3, 5) });
-  if (kind === 'order' && name === 'Bought') return a[3] === 'true' ? t('h_daily_burn', { a: n(1, 3) }) : t('h_daily', { a: n(1, 3), b: n(2, 0) });
+  if (kind === 'order' && name === 'Bought') return a[3] === 'true' ? '− ' + t('h_burn_daily', { a: n(1, 3), b: n(2, 0) }) : t('h_daily', { a: n(1, 3), b: n(2, 0) });
   if (kind === 'order' && name === 'Sold') return t('h_sold', { a: n(0, 0), b: n(1, 5) });
-  if (kind === 'order') return t('h_settled', { a: n(0, 0) });
+  if (kind === 'order') return '− ' + t('h_settled', { a: n(0, 0) });
   return null;
 }
 function bonusModalHtml() {
