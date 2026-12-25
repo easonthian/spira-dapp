@@ -318,22 +318,22 @@ const ORDER_PCT = PROMO ? 69n : 99n; // 每笔买入里排队每日买币的比�
 async function loadPublic() {
   if (!configured) return;
   const d = S.d;
-  d.bnbPrice = await safe(R.guard.bnbPrice(), d.bnbPrice || 0n);
-  const rs = await safe(R.pair.getReserves(), null), t0 = await safe(R.pair.token0(), null);
+  const [bp0, rs, t0] = await Promise.all([safe(R.guard.bnbPrice(), d.bnbPrice || 0n), safe(R.pair.getReserves(), null), safe(R.pair.token0(), null)]);
+  d.bnbPrice = bp0;
   if (rs && t0) { const k0 = t0.toLowerCase() === A.token.toLowerCase(); d.rToken = k0 ? rs[0] : rs[1]; d.rBnb = k0 ? rs[1] : rs[0]; }
 }
 async function loadUser() {
   if (!configured || !S.account) return;
   const d = S.d, u = S.account;
-  const [m, usdtBal, bnbBal, nodes, earned, pLP, pHold, pNode, wHold, units, orders, lpTotal, reinv, lockN] = await Promise.all([
+  const [m, usdtBal, bnbBal, nodes, earned, pLP, pHold, pNode, wHold, units, orders, lpTotal, reinv, lockN, lpRec0] = await Promise.all([
     safe(R.ledger.members(u), null), safe(R.usdt.balanceOf(u), 0n), safe(rp.getBalance(u), 0n),
     safe(R.dist.nodes(u), 0n), safe(R.dist.nodeEarnedUsdt(u), 0n),
     safe(R.dist.pendingOf(0, u), 0n), safe(R.dist.pendingOf(1, u), 0n), safe(R.dist.pendingOf(2, u), 0n),
     safe(R.dist.weight(1, u), 0n),
     safe(R.lpm.units(u), 0n), safe(R.factory.ordersOf(u), []), safe(R.pair.totalSupply(), 0n),
-    safe(R.entry.reinvest(u), 0n), safe(R.lock.count(u), 0n),
+    safe(R.entry.reinvest(u), 0n), safe(R.lock.count(u), 0n), safe(R.lpm.recU(u), 0n),
   ]);
-  d.lpRec = await safe(R.lpm.recU(u), 0n);
+  d.lpRec = lpRec0;
   d.m = m; d.usdtBal = usdtBal; d.bnbBal = bnbBal; d.nodes = nodes; d.nodeEarned = earned;
   d.pLP = pLP; d.pHold = pHold; d.pNode = pNode; d.units = units; d.lpTotal = lpTotal; d.reinv = reinv; d.wHold = wHold;
   // 订单
@@ -356,12 +356,11 @@ async function loadUser() {
   if (PROMO) {
     const [month, nextSettle] = await Promise.all([safe(R.bonus.currentMonth(), 0n), safe(R.bonus.nextToSettle(), 0n)]);
     d.month = Number(month); d.nextSettle = Number(nextSettle);
-    for (let k = d.nextSettle - 1; k >= Math.max(0, d.nextSettle - 6); k--) {
-      const p = await safe(R.bonus.pending(k, u), [0n, 0n]);
-      if (p[1] > 0n) d.bonusMonths.push({ month: k, shares: Number(p[0]), amount: p[1] });
-    }
+    const ks = []; for (let k = d.nextSettle - 1; k >= Math.max(0, d.nextSettle - 6); k--) ks.push(k);
+    const [bps, refsN] = await Promise.all([Promise.all(ks.map((k) => safe(R.bonus.pending(k, u), [0n, 0n]))), safe(R.bonus.refs(d.month, u), 0n)]);
+    ks.forEach((k, i) => { const p = bps[i]; if (p[1] > 0n) d.bonusMonths.push({ month: k, shares: Number(p[0]), amount: p[1] }); });
     d.bonusTotal = d.bonusMonths.reduce((a, x) => a + x.amount, 0n);
-    d.refsNow = Number(await safe(R.bonus.refs(d.month, u), 0n));
+    d.refsNow = Number(refsN);
   }
   d.sponsor = m && m.registered ? m.sponsor : ZERO;
 }
