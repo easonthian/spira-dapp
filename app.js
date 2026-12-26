@@ -319,6 +319,30 @@ const todayNum = () => Math.floor(Date.now() / 1000 / 86400);
 const ORDER_PCT = PROMO ? 69n : 99n; // 每笔买入里排队每日买币的比例
 // ---- 全网销毁：累计 = 死亡地址余额（链上实时）；昨日 = 同步程序存的 burn.json（按马来西亚时间分天）
 let BF = { d: null, t: 0 };
+// ---- 补最新数据：文件里的数据最多晚几分钟，这里再读链上「文件之后」的日志补上（读不到就用文件的，不影响显示）
+const DEADA = '0x000000000000000000000000000000000000dEaD';
+async function tailLogs(filter, from, to) {
+  if (to - from > 9000 || to < from) return to < from ? [] : null; // 文件太旧，免费节点读不到，就不补了
+  const out = [];
+  for (let a = from; a <= to; a += 3000) {
+    const b = Math.min(to, a + 2999); let got = null;
+    for (let k = 0; k < 3 && got === null; k++) { try { got = await rp.getLogs({ ...filter, fromBlock: a, toBlock: b }); } catch (e) { await sleep(500 * (k + 1)); } }
+    if (got === null) return null;
+    out.push(...got);
+  }
+  return out;
+}
+const BLK_TS = {};
+async function blockTime(n) { if (BLK_TS[n]) return BLK_TS[n]; const b = await rp.getBlock(n); BLK_TS[n] = b.timestamp; return b.timestamp; }
+let BTL = { head: 0, extra: 0n, t: 0 };
+async function burnTail(f, day) {
+  if (Date.now() - BTL.t < 45000 && BTL.last === f.last) return BTL.extra;
+  const head = await rp.getBlockNumber();
+  const ls = await tailLogs({ address: A.token, topics: [ethers.id('Transfer(address,address,uint256)'), null, ethers.zeroPadValue(DEADA, 32)] }, f.last + 1, head - 1);
+  let extra = 0n;
+  if (ls) for (const g of ls) { const ts = await blockTime(g.blockNumber); if (Math.floor((ts + 28800) / 86400) === day) extra += BigInt(g.data); }
+  BTL = { head, extra, t: Date.now(), last: f.last }; return extra;
+}
 async function burnYesterday() {
   if (!BF.d || Date.now() - BF.t > 300000) {
     const cfg = ((typeof window !== 'undefined' && window.APP_CONFIG) || {});
@@ -334,7 +358,8 @@ async function burnYesterday() {
   }
   if (!BF.d) return null;
   const day = Math.floor((Date.now() / 1000 + 28800) / 86400) - 1;
-  return BigInt(BF.d.days[String(day)] || '0');
+  let extra = 0n; try { extra = await burnTail(BF.d, day); } catch (e) {}
+  return BigInt(BF.d.days[String(day)] || '0') + extra;
 }
 function burnCard(d) {
   d = d || S.d || {};
@@ -728,7 +753,7 @@ async function loadPriceHist() {
 // ---- 价格文件：同步程序存的「链上每次成交后的价格」，网页只读它，按真实时间画线
 let PF = { d: null, t: 0 };
 async function loadPriceFile() {
-  if (PF.d && Date.now() - PF.t < 120000) return;
+  if (PF.d && Date.now() - PF.t < 60000) return;
   const cfg = (typeof window !== 'undefined' && window.APP_CONFIG) || {};
   const urls = (cfg.dataBase ? [cfg.dataBase + 'price.json'] : []).concat(['price.json']);
   for (const u of urls) {
@@ -736,6 +761,19 @@ async function loadPriceFile() {
       const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }); if (!r.ok) continue;
       const f = await r.json();
       if (!f || f.v !== 1 || Number(f.chain) !== CHAIN_ID || !Array.isArray(f.pts) || String(f.pair || '').toLowerCase() !== String(A.pair).toLowerCase()) continue;
+      try { // 补上文件之后的最新成交（读链上 Sync 日志）
+        const head = await rp.getBlockNumber();
+        const ls = await tailLogs({ address: A.pair, topics: [ethers.id('Sync(uint112,uint112)')] }, f.last + 1, head - 1);
+        if (ls && ls.length) {
+          const k0 = String(await R.pair.token0()).toLowerCase() === String(A.token).toLowerCase();
+          for (const g of ls) {
+            const r0 = BigInt('0x' + g.data.slice(2, 66)), r1 = BigInt('0x' + g.data.slice(66, 130));
+            const rt = k0 ? r0 : r1, rw = k0 ? r1 : r0; if (rt <= 0n) continue;
+            const ts = await blockTime(g.blockNumber), ratio = (Number(rw) / Number(rt)).toPrecision(10), lp = f.pts[f.pts.length - 1];
+            if (lp && Number(lp[0]) === ts) lp[1] = ratio; else f.pts.push([ts, ratio]);
+          }
+        }
+      } catch (e) {}
       PF = { d: f, t: Date.now() }; render(); break;
     } catch (e) {}
   }
