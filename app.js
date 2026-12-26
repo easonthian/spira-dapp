@@ -682,6 +682,7 @@ const chgCls = (v) => (v > 0.04 ? 'up' : v < -0.04 ? 'down' : '');
 // 价格历史：读池子的 Sync 事件（每次买卖都会有一条），本地缓存，每次只补新的
 async function loadPriceHist() {
   if (!configured || S.phLoading) return;
+  loadPriceFile();
   S.phLoading = true;
   try {
     let c = { last: NET.startBlock - 1, pts: [] };
@@ -724,12 +725,39 @@ async function loadPriceHist() {
     }
   } catch (e) { S.phErr = true; } finally { S.phLoading = false; }
 }
+// ---- 价格文件：同步程序存的「链上每次成交后的价格」，网页只读它，按真实时间画线
+let PF = { d: null, t: 0 };
+async function loadPriceFile() {
+  if (PF.d && Date.now() - PF.t < 120000) return;
+  const cfg = (typeof window !== 'undefined' && window.APP_CONFIG) || {};
+  const urls = (cfg.dataBase ? [cfg.dataBase + 'price.json'] : []).concat(['price.json']);
+  for (const u of urls) {
+    try {
+      const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }); if (!r.ok) continue;
+      const f = await r.json();
+      if (!f || f.v !== 1 || Number(f.chain) !== CHAIN_ID || !Array.isArray(f.pts) || String(f.pair || '').toLowerCase() !== String(A.pair).toLowerCase()) continue;
+      PF = { d: f, t: Date.now() }; render(); break;
+    } catch (e) {}
+  }
+}
 function priceSeries(range) {
   const bnbP = Number(ethers.formatUnits(S.d.bnbPrice || 0n, 18)), cur = curPriceU();
   if (!S.ph) { try { const x = JSON.parse(localStorage.getItem(PHK()) || 'null'); if (x && Array.isArray(x.pts)) S.ph = x; } catch (e) {} }
   const c = S.ph || { pts: [], last: 0 };
   const head = S.phHead || c.last || 1;
   const secs = { '1d': 86400, '7d': 604800, '30d': 2592000, all: Infinity }[range] || Infinity;
+  if (PF.d && PF.d.pts.length) { // 优先用价格文件：起点 = 时间段开始那一刻的价格，终点 = 现在链上价格，中间按真实时间
+    const nowT = Math.floor(Date.now() / 1000);
+    const all = PF.d.pts.map((q) => [Number(q[0]), Number(q[1]) * bnbP]).filter((q) => q[0] <= nowT && q[1] > 0).sort((a, b) => a[0] - b[0]);
+    if (all.length && cur) {
+      const from = secs === Infinity ? all[0][0] : nowT - secs;
+      let before = null; all.forEach((q) => { if (q[0] <= from) before = q; });
+      const inside = all.filter((q) => q[0] > from && q[0] < nowT);
+      const startT = before ? from : (inside.length ? inside[0][0] : from), startP = before ? before[1] : (inside.length ? inside[0][1] : cur);
+      const pts = [[startT, startP]].concat(before ? inside : inside.slice(1), [[nowT, cur]]);
+      return { pts, cur, chg: startP > 0 ? ((cur - startP) / startP) * 100 : 0, empty: all.length < 2, step: true };
+    }
+  }
   const from = secs === Infinity ? -1 : head - secs * (S.bps || 1.5);
   let pts = c.pts.filter((p) => p[0] >= from).map((p) => [p[0], p[1] * bnbP]);
   if (secs !== Infinity) { const before = c.pts.filter((p) => p[0] < from).pop(); if (before) pts.unshift([from, before[1] * bnbP]); }
@@ -738,16 +766,16 @@ function priceSeries(range) {
   const first = pts[0] ? pts[0][1] : 0;
   return { pts, cur, chg: first > 0 ? ((cur - first) / first) * 100 : 0, empty: c.pts.length === 0 };
 }
-function chartSvg(w, h, pts, id) {
+function chartSvg(w, h, pts, id, step) {
   if (!pts.length) return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}"></svg>`;
   if (pts.length > 140) { const k = Math.ceil(pts.length / 140); pts = pts.filter((_, i) => i % k === 0 || i === pts.length - 1); }
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs);
   let y0 = Math.min(...ys), y1 = Math.max(...ys);
-  if (y1 - y0 <= y1 * 1e-9) { y0 = y1 * 0.9; y1 = y1 * 1.1; }
+  { const mid = (y0 + y1) / 2, sp = Math.max(y1 - y0, mid * 0.3); y0 = mid - sp / 2; y1 = mid + sp / 2; } // 小波动不放大
   const pad = (y1 - y0) * 0.12; y0 -= pad; y1 += pad;
   const X = (b) => (x1 === x0 ? 0 : ((b - x0) / (x1 - x0)) * w), Y = (v) => h - ((v - y0) / (y1 - y0)) * (h - 6) - 3;
-  const line = pts.map((p) => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ');
+  const line = pts.map((p, i) => (i && step ? X(p[0]).toFixed(1) + ',' + Y(pts[i - 1][1]).toFixed(1) + ' ' : '') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' '); // 成交之间价格不变：先画平线，再跳到新价格
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--a)" stop-opacity=".45"/><stop offset="1" style="stop-color:var(--a)" stop-opacity="0"/></linearGradient></defs>
     <g style="stroke:rgba(255,255,255,.12)" stroke-width="1"><line x1="0" y1="${h * 0.25}" x2="${w}" y2="${h * 0.25}" vector-effect="non-scaling-stroke"/><line x1="0" y1="${h * 0.5}" x2="${w}" y2="${h * 0.5}" vector-effect="non-scaling-stroke"/><line x1="0" y1="${h * 0.75}" x2="${w}" y2="${h * 0.75}" vector-effect="non-scaling-stroke"/></g>
     <polygon points="0,${h} ${line} ${w},${h}" fill="url(#${id})"/><polyline points="${line}" fill="none" style="stroke:var(--a)" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
@@ -756,10 +784,10 @@ function chartSvg(w, h, pts, id) {
 // ---- Orbit 首页：大图表 + 四个方块
 function priceCardO() {
   const r = S.pRange || '7d', s = priceSeries(r), p = fmtPrice(s.cur);
-  const ranges = [['1d', 'p_1d'], ['7d', 'p_7d'], ['30d', 'p_30d'], ['all', 'p_all']];
+  const ranges = [['7d', 'p_7d'], ['30d', 'p_30d']];
   return `<div class="card pc"><div class="muted sm">${BRAND} ${t('price_title')}</div>
     <div class="row" style="align-items:baseline"><span class="pr ${p.length > 14 ? 'pr-s' : ''}">${p}</span><span class="chg ${chgCls(s.chg)}">${chgText(s.chg)}</span></div>
-    ${chartSvg(370, 170, s.pts, 'pcg')}
+    ${chartSvg(370, 170, s.pts, 'pcg', s.step)}
     ${s.empty ? `<div class="xs muted">${t('no_trades')}</div>` : ''}
     <div class="row g8">${ranges.map(([k, l]) => `<span class="tab sm-t ${r === k ? 'on' : ''}" data-act="prange" data-v="${k}">${t(l)}</span>`).join('')}</div></div>`;
 }
@@ -777,7 +805,7 @@ function heroS(d) {
 }
 function stripS() {
   const s = priceSeries('7d'), p = fmtPrice(s.cur);
-  return `<div class="strip-s"><div><div class="muted xs">${BRAND} ${t('price_title')}</div><b class="${p.length > 14 ? 'pr-s' : ''}">${p}</b></div><div class="sp">${chartSvg(150, 46, s.pts, 'spg')}</div><b class="chg ${chgCls(s.chg)}">${chgText(s.chg)}</b></div>`;
+  return `<div class="strip-s"><div><div class="muted xs">${BRAND} ${t('price_title')}</div><b class="${p.length > 14 ? 'pr-s' : ''}">${p}</b></div><div class="sp">${chartSvg(150, 46, s.pts, 'spg', s.step)}</div><b class="chg ${chgCls(s.chg)}">${chgText(s.chg)}</b></div>`;
 }
 function segS() {
   const tb = S.sTab || 'assets';
