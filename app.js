@@ -579,16 +579,16 @@ function ordersBlock(d) {
   const manual = S.mode === 'manual';
   const lv = liveOrders().slice().reverse();
   const totInv = lv.reduce((x, o) => x + o.size, 0n), totTok = lv.reduce((x, o) => x + o.tracked, 0n);
-  h += `<div class="row" style="margin-top:4px"><div class="h2">${t('my_orders')}</div><span class="row g8" style="gap:8px"><span class="chip">${manual ? t('daily_manual') : t('daily_auto')}</span></span></div>`;
+  h += `<div class="row" style="margin-top:4px"><div class="h2">${t('my_orders')}</div><span class="row g8" style="gap:8px"><span class="chip">${manual ? t('daily_manual') : t('daily_auto')}</span>${lv.length ? `<span class="cnt-pill">${t('pill_orders', { n: lv.length })}</span>` : ''}</span></div>`;
   if (!lv.length) h += `<div class="card muted center">${t('no_orders')}</div>`;
   else {
     h += `<div class="card hero"><div class="row muted sm"><span>${t('total_invest')}</span><span>${t('total_ever')}</span></div>
       <div class="row"><span class="big-n m">${num(totInv, 0)} <small>U</small></span><span class="big-n m w">${num(totTok, 0)}</span></div>
       <div class="row xs"><span></span><span class="teal">${d.tokU ? t('ever_worth', { x: num(d.tokU(totTok)) }) : ''}</span></div>
-      <button class="btn gold big" data-act="sellopen" ${totTok > 0n ? '' : 'disabled'}>${t('sell_all')}</button></div>`;
-    if (S.sellOpen) h += sellPanel(totTok);
+      <div class="btns2"><button class="btn gold big" data-act="sellopen" ${totTok > 0n ? '' : 'disabled'}>${t('sell_all')}</button><button class="btn dark big" data-act="detopen" data-v="orders">${t('detail_label')}</button></div></div>`;
+    if (S.sellOpen) h += sellPanel(S.sellOnly ? ((liveOrders().find((o) => o.addr === S.sellOnly) || {}).tracked || 0n) : totTok, S.sellOnly);
     if (manual) { const todo = lv.filter((o) => !o.closed && !o.boughtToday); h += `<button class="btn dark big" data-act="buytoday" ${todo.length ? '' : 'disabled'}>${t('btn_buy_today')}</button>`; }
-    lv.forEach((o) => { h += orderCard(o); });
+    
   }
   return h;
 }
@@ -659,7 +659,7 @@ function reinvestCard(d) {
     <button class="btn gold big" data-act="reinvgo">${t('reinv_btn')}</button>` : `<div class="xs warn">${t('reinv_short', { x: num(50n * E18 - bal) })}</div>
     <button class="btn dark big" disabled>${t('reinv_btn')}</button>`}</div>`;
 }
-function lockCard(d) {
+function lockCardOld(d) {
   const items = (d.locks || []);
   if (!items.length) return '';
   const now = Math.floor(Date.now() / 1000) + TOFF;
@@ -675,8 +675,8 @@ function orderCard(o) {
     ${bar((o.days / 365) * 100)}
     <div class="row sm muted"><span>${t('holding', { x: num(o.tracked, 0) })}${S.d.tokU ? ' ≈ ' + num(S.d.tokU(o.tracked)) + ' U' : ''}</span><span>${o.closed ? t('order_done') : o.boughtToday ? t('today_done') : t('today_pending')}</span></div></div>`;
 }
-function sellPanel(total) {
-  return `<div class="card gold-b" id="sellpanel"><div class="h3">${t('sell_all')}</div>
+function sellPanel(total, only) {
+  return `<div class="card gold-b" id="sellpanel"><div class="h3">${only ? t('sell_one', { n: (liveOrders().find((o) => o.addr === only) || {}).n }) : t('sell_all')}</div>
     <div class="row g8"><span class="tab ${S.sellUsdt ? 'on' : ''}" data-act="sellto" data-v="1">${t('to_usdt')}</span><span class="tab ${S.sellUsdt ? '' : 'on'}" data-act="sellto" data-v="0">${t('to_bnb')}</span></div>
     <div class="row g8">${[25, 50, 75, 100].map((p) => `<span class="tab sm-t ${S.sellPct === p ? 'on' : ''}" data-act="sellpct" data-v="${p}">${p}%</span>`).join('')}</div>
     <div class="row"><span class="muted">${t('sell_amount')}</span><span id="sellamt">${num((total * BigInt(S.sellPct)) / 100n, 0)} ${BRAND}</span></div>
@@ -1321,6 +1321,88 @@ function bonusModalHtml() {
     <div class="big-n">${num(b.amount)} <small>USDT</small></div><div class="muted sm">${t('bonus_detail', { s: b.shares })}</div>
     <button class="btn gold big" data-act="bonusclaim" data-m="${b.month}">${t('claim')}</button><button class="btn dark" data-act="bonuslater" style="margin-top:8px">${t('later')}</button></div></div>`;
 }
+
+// ===================================================================== 订单 / 锁币：首页摘要 + 详情页
+const XT3 = {"zh": {"detail_label": "详情", "pill_orders": "{n} 笔", "pill_lock": "{n} 笔 · {r} 可卖", "lk_n": "第 {n} 笔", "lk_ready": "已到期，可卖", "lk_left": "还有 {d} 天", "lk_sold": "已卖出", "lk_bought": "买入 {d}", "lk_sel": "已选 {n} 份，共 {a}", "lk_sel_all": "勾选全部已到期的", "lk_sell_sel": "卖出所选", "lk_title": "锁币详情", "ord_title": "订单详情", "lk_note": "每次买入的 1% 单独一份，各自满 1 年才能卖。勾选已到期的，按“卖出所选”，每一份要在钱包确认一次。", "lk_close": "关闭", "lk_range": "到期时间", "lk_all": "全部卖出", "lk_hint": "只卖已到期的，没到期的继续留着", "sell1": "卖出", "sell_one": "卖出订单 #{n}", "lk_total": "总锁币", "lk_title2": "锁币详情"}, "tw": {"detail_label": "詳情", "pill_orders": "{n} 筆", "pill_lock": "{n} 筆 · {r} 可賣", "lk_n": "第 {n} 筆", "lk_ready": "已到期，可賣", "lk_left": "還有 {d} 天", "lk_sold": "已賣出", "lk_bought": "買入 {d}", "lk_sel": "已選 {n} 份，共 {a}", "lk_sel_all": "勾選全部已到期的", "lk_sell_sel": "賣出所選", "lk_title": "鎖幣詳情", "ord_title": "訂單詳情", "lk_note": "每次買入的 1% 單獨一份，各自滿 1 年才能賣。勾選已到期的，按「賣出所選」，每一份要在錢包確認一次。", "lk_close": "關閉", "lk_range": "到期時間", "lk_all": "全部賣出", "lk_hint": "只賣已到期的，沒到期的繼續留著", "sell1": "賣出", "sell_one": "賣出訂單 #{n}", "lk_total": "總鎖幣", "lk_title2": "鎖幣詳情"}, "en": {"detail_label": "Details", "pill_orders": "{n} orders", "pill_lock": "{n} items · {r} ready", "lk_n": "#{n}", "lk_ready": "Ready to sell", "lk_left": "{d} days left", "lk_sold": "Sold", "lk_bought": "Bought {d}", "lk_sel": "{n} selected, {a} total", "lk_sel_all": "Select all ready", "lk_sell_sel": "Sell selected", "lk_title": "Locked coins", "ord_title": "Orders", "lk_note": "1% of each purchase is its own item and unlocks after its own 1 year. Tick the ready ones and press Sell selected; each item needs one wallet confirmation.", "lk_close": "Close", "lk_range": "Unlock dates", "lk_all": "Sell all", "lk_hint": "Only ready ones are sold; the rest stay locked", "sell1": "Sell", "sell_one": "Sell order #{n}", "lk_total": "Total locked", "lk_title2": "Locked coins"}, "ms": {"detail_label": "Butiran", "pill_orders": "{n} pesanan", "pill_lock": "{n} item · {r} sedia", "lk_n": "No. {n}", "lk_ready": "Tamat, boleh dijual", "lk_left": "{d} hari lagi", "lk_sold": "Dijual", "lk_bought": "Dibeli {d}", "lk_sel": "{n} dipilih, jumlah {a}", "lk_sel_all": "Pilih semua yang sedia", "lk_sell_sel": "Jual yang dipilih", "lk_title": "Syiling terkunci", "ord_title": "Pesanan", "lk_note": "1% daripada setiap pembelian ialah satu item sendiri, dibuka selepas 1 tahun masing-masing. Tanda yang sedia dan tekan Jual yang dipilih; setiap item perlu satu pengesahan dompet.", "lk_close": "Tutup", "lk_range": "Tarikh dibuka", "lk_all": "Jual semua", "lk_hint": "Hanya yang sedia dijual; selebihnya kekal terkunci", "sell1": "Jual", "sell_one": "Jual pesanan #{n}", "lk_total": "Jumlah terkunci", "lk_title2": "Syiling terkunci"}, "hi": {"detail_label": "विवरण", "pill_orders": "{n} ऑर्डर", "pill_lock": "{n} · {r} तैयार", "lk_n": "#{n}", "lk_ready": "तैयार, बेच सकते हैं", "lk_left": "{d} दिन बाकी", "lk_sold": "बिक गया", "lk_bought": "खरीद {d}", "lk_sel": "{n} चुने, कुल {a}", "lk_sel_all": "सभी तैयार चुनें", "lk_sell_sel": "चुने हुए बेचें", "lk_title": "लॉक सिक्के", "ord_title": "ऑर्डर", "lk_note": "हर खरीद का 1% अलग आइटम है और अपने 1 साल बाद खुलता है। तैयार वाले चुनें और \"चुने हुए बेचें\" दबाएँ; हर आइटम पर वॉलेट में एक पुष्टि चाहिए।", "lk_close": "बंद करें", "lk_range": "खुलने की तारीख़", "lk_all": "सब बेचें", "lk_hint": "सिर्फ़ तैयार वाले बिकते हैं; बाकी लॉक रहते हैं", "sell1": "बेचें", "sell_one": "ऑर्डर #{n} बेचें", "lk_total": "कुल लॉक", "lk_title2": "लॉक सिक्के"}, "vi": {"detail_label": "Chi tiết", "pill_orders": "{n} đơn", "pill_lock": "{n} lần · {r} bán được", "lk_n": "Lần {n}", "lk_ready": "Đã đến hạn, bán được", "lk_left": "Còn {d} ngày", "lk_sold": "Đã bán", "lk_bought": "Mua {d}", "lk_sel": "Đã chọn {n}, tổng {a}", "lk_sel_all": "Chọn tất cả đã đến hạn", "lk_sell_sel": "Bán mục đã chọn", "lk_title": "Coin đã khóa", "ord_title": "Các đơn", "lk_note": "1% của mỗi lần mua là một mục riêng, mở khóa sau 1 năm của riêng nó. Chọn các mục đã đến hạn rồi bấm Bán mục đã chọn; mỗi mục cần một lần xác nhận trong ví.", "lk_close": "Đóng", "lk_range": "Ngày mở khóa", "lk_all": "Bán tất cả", "lk_hint": "Chỉ bán mục đã đến hạn; phần còn lại vẫn khóa", "sell1": "Bán", "sell_one": "Bán đơn #{n}", "lk_total": "Tổng đã khóa", "lk_title2": "Coin đã khóa"}, "th": {"detail_label": "รายละเอียด", "pill_orders": "{n} ออเดอร์", "pill_lock": "{n} ครั้ง · {r} ขายได้", "lk_n": "ครั้งที่ {n}", "lk_ready": "ครบกำหนด ขายได้", "lk_left": "อีก {d} วัน", "lk_sold": "ขายแล้ว", "lk_bought": "ซื้อ {d}", "lk_sel": "เลือก {n} รายการ รวม {a}", "lk_sel_all": "เลือกทั้งหมดที่ครบกำหนด", "lk_sell_sel": "ขายที่เลือก", "lk_title": "เหรียญที่ล็อก", "ord_title": "ออเดอร์", "lk_note": "1% ของการซื้อแต่ละครั้งเป็นรายการแยก ปลดล็อกเมื่อครบ 1 ปีของแต่ละรายการ เลือกรายการที่ครบกำหนดแล้วกดขายที่เลือก แต่ละรายการต้องยืนยันในกระเป๋าหนึ่งครั้ง", "lk_close": "ปิด", "lk_range": "วันปลดล็อก", "lk_all": "ขายทั้งหมด", "lk_hint": "ขายเฉพาะที่ครบกำหนด ที่เหลือยังล็อกอยู่", "sell1": "ขาย", "sell_one": "ขายออเดอร์ #{n}", "lk_total": "รวมที่ล็อก", "lk_title2": "เหรียญที่ล็อก"}, "ja": {"detail_label": "詳細", "pill_orders": "{n}件", "pill_lock": "{n}件・{r}件売却可", "lk_n": "第{n}回", "lk_ready": "期限到来・売却可", "lk_left": "あと{d}日", "lk_sold": "売却済み", "lk_bought": "購入 {d}", "lk_sel": "{n}件選択、合計 {a}", "lk_sel_all": "売却可を全て選択", "lk_sell_sel": "選択分を売却", "lk_title": "ロックコイン詳細", "ord_title": "注文詳細", "lk_note": "各購入の1%は個別の項目で、それぞれ1年後に解除されます。売却可の項目を選んで「選択分を売却」を押してください。項目ごとにウォレットで1回承認が必要です。", "lk_close": "閉じる", "lk_range": "解除日", "lk_all": "すべて売却", "lk_hint": "売却可のみ売却し、残りはロックのまま", "sell1": "売却", "sell_one": "注文 #{n} を売却", "lk_total": "ロック合計", "lk_title2": "ロックコイン詳細"}, "ko": {"detail_label": "상세", "pill_orders": "{n}건", "pill_lock": "{n}건 · {r}건 매도 가능", "lk_n": "{n}번째", "lk_ready": "만기, 매도 가능", "lk_left": "{d}일 남음", "lk_sold": "매도 완료", "lk_bought": "매수 {d}", "lk_sel": "{n}건 선택, 합계 {a}", "lk_sel_all": "매도 가능 전체 선택", "lk_sell_sel": "선택 항목 매도", "lk_title": "잠금 코인 상세", "ord_title": "주문 상세", "lk_note": "매수할 때마다 1%는 별도 항목이며 각각 1년 후 해제됩니다. 매도 가능한 항목을 선택하고 \"선택 항목 매도\"를 누르세요. 항목마다 지갑 승인이 한 번 필요합니다.", "lk_close": "닫기", "lk_range": "해제일", "lk_all": "전체 매도", "lk_hint": "매도 가능한 것만 매도되고 나머지는 잠금 유지", "sell1": "매도", "sell_one": "주문 #{n} 매도", "lk_total": "총 잠금", "lk_title2": "잠금 코인 상세"}, "id": {"detail_label": "Detail", "pill_orders": "{n} order", "pill_lock": "{n} item · {r} siap", "lk_n": "Ke-{n}", "lk_ready": "Jatuh tempo, bisa dijual", "lk_left": "{d} hari lagi", "lk_sold": "Terjual", "lk_bought": "Dibeli {d}", "lk_sel": "{n} dipilih, total {a}", "lk_sel_all": "Pilih semua yang siap", "lk_sell_sel": "Jual yang dipilih", "lk_title": "Koin terkunci", "ord_title": "Order", "lk_note": "1% dari setiap pembelian adalah item tersendiri dan terbuka setelah 1 tahun masing-masing. Centang yang siap lalu tekan Jual yang dipilih; setiap item perlu satu konfirmasi dompet.", "lk_close": "Tutup", "lk_range": "Tanggal terbuka", "lk_all": "Jual semua", "lk_hint": "Hanya yang siap dijual; sisanya tetap terkunci", "sell1": "Jual", "sell_one": "Jual order #{n}", "lk_total": "Total terkunci", "lk_title2": "Koin terkunci"}};
+try { Object.keys(XT3).forEach((l) => { window.I18N[l] = Object.assign(window.I18N[l] || {}, XT3[l]); }); } catch (e) {}
+(function () { const st = document.createElement('style'); st.textContent = `
+.cnt-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;border:1px solid var(--bd);background:rgba(255,255,255,.05);color:var(--teal);font-size:12.5px;white-space:nowrap}
+.btns2{display:grid;grid-template-columns:1.2fr 1fr;gap:10px}.btns2 .btn{flex:none}
+.lk-rail{position:relative;height:16px;margin:2px 4px 4px}
+.lk-rail:before{content:"";position:absolute;left:0;right:0;top:7px;height:2px;background:var(--bd);border-radius:2px}
+.lk-rail i.f{position:absolute;left:0;top:6px;height:4px;border-radius:3px;background:var(--gold)}
+.lk-rail i.d{position:absolute;top:2px;width:12px;height:12px;border-radius:50%;transform:translateX(-50%);border:2px solid var(--gold);background:var(--bg);box-sizing:border-box}
+.lk-rail i.d.on{background:var(--gold);box-shadow:0 0 6px var(--gold)}
+.det-back{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center}
+.det-sheet{width:100%;max-width:460px;max-height:88vh;display:flex;flex-direction:column;border-radius:18px 18px 0 0;border:1px solid var(--bd);border-bottom:0;background:var(--bg);box-shadow:0 -10px 40px #000a}
+.det-head{display:flex;align-items:center;gap:8px;padding:14px 16px 6px}.det-head h3{margin:0;flex:1;color:var(--gold);font-size:19px}
+.det-note{padding:0 16px 8px;font-size:12.5px;color:var(--mut);line-height:1.45}
+.det-body{overflow:auto;padding:0 12px 12px;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.det-all{display:flex;justify-content:flex-end}.det-all span{color:var(--gold);font-size:13.5px;cursor:pointer}
+.lk-it{display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;padding:10px 6px;border-top:1px solid var(--bd)}
+.lk-it.sel{background:rgba(255,255,255,.05);border-radius:10px}
+.lk-cb{width:22px;height:22px;border-radius:7px;border:2px solid var(--gold);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;color:var(--bg);cursor:pointer}
+.lk-cb.on{background:var(--gold)}.lk-cb.off{border-color:var(--mut);opacity:.45;cursor:default}
+.lk-n{font-size:15px;font-weight:700}.lk-s{font-size:12.5px;color:var(--mut);margin-top:1px}.lk-w{text-align:right}.lk-d{font-size:15px;font-weight:700}
+.lk-tag{display:inline-block;margin-top:2px;font-size:12px;padding:0 9px;border-radius:999px;border:1px solid var(--bd)}
+.lk-tag.ok{color:var(--teal);border-color:var(--teal)}.lk-tag.wait{color:var(--gold);border-color:var(--gold)}.lk-tag.done{color:var(--mut)}
+.det-foot{padding:10px 16px 16px;border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:8px}
+.det-sum{display:flex;justify-content:space-between;font-size:14px}
+.det-wrap{display:flex;flex-direction:column;gap:8px}
+`; document.head.appendChild(st); })();
+S.det = null; S.lkSel = []; S.sellOnly = null;
+const TOKSYM = () => (typeof BRAND !== 'undefined' ? BRAND : 'EVER');
+function dDate(sec) { return new Date(sec * 1000).toLocaleDateString(LOCALES[S.lang] || 'en-US'); }
+function ordersDetailBody() {
+  return liveOrders().slice().reverse().map((o) => `<div class="det-wrap">${orderCard(o)}<button class="btn dark" data-act="ordsell" data-v="${o.addr}" ${o.tracked > 0n ? '' : 'disabled'}>${t('sell1')}</button></div>`).join('');
+}
+
+function lockCard(d) {
+  const items = (d.locks || []).filter((x) => !x.sold);
+  if (!items.length) return '';
+  const now = Math.floor(Date.now() / 1000) + TOFF;
+  const ready = items.filter((x) => x.unlockAt <= now).length;
+  const total = items.reduce((a, x) => a + x.amount, 0n);
+  const lo = Math.min(...items.map((x) => x.unlockAt)), hi = Math.max(...items.map((x) => x.unlockAt));
+  let rail = '';
+  if (items.length > 1 && hi > lo) {
+    rail = `<div class="lk-rail"><i class="f" style="width:${Math.max(0, Math.min(100, ((now - lo) / (hi - lo)) * 100))}%"></i>${items.map((x) => `<i class="d${x.unlockAt <= now ? ' on' : ''}" style="left:${((x.unlockAt - lo) / (hi - lo)) * 100}%"></i>`).join('')}</div>`;
+  }
+  return `<div class="card"><div class="row"><div class="h3">${t('lock_title')}</div><span class="cnt-pill">${t('pill_lock', { n: items.length, r: ready })}</span></div>
+    <div class="row"><span class="muted">${t('lk_total')}</span><span>${num(total, 0)} ${TOKSYM()}${d.tokU ? `<div class="xs teal" style="text-align:right">≈ ${num(d.tokU(total))} U</div>` : ''}</span></div>
+    <div class="row"><span class="muted">${t('lk_range')}</span><span>${lo === hi ? dDate(lo) : dDate(lo) + ' — ' + dDate(hi)}</span></div>${rail}
+    <div class="btns2"><button class="btn gold" data-act="lkallgo" ${ready ? '' : 'disabled'}>${t('lk_all')}</button><button class="btn dark" data-act="detopen" data-v="lock">${t('detail_label')}</button></div>
+    <div class="xs muted">${t('lk_hint')}</div></div>`;
+}
+async function lockSellMany(ids) {
+  for (const id of ids) {
+    await doLockSell(id);
+    const it = (S.d.locks || []).find((x) => x.id === id);
+    if (!it || !it.sold) break;
+  }
+  S.lkSel = []; render();
+}
+function lockReadyIds() { const now = Math.floor(Date.now() / 1000) + TOFF; return (S.d.locks || []).filter((x) => !x.sold && x.unlockAt <= now).map((x) => x.id); }
+
+function detailHtml() {
+  if (!S.det) return '';
+  let title, note = '', body = '', foot = '';
+  if (S.det === 'orders') { title = t('ord_title'); body = ordersDetailBody(); }
+  else if (S.det === 'lock') {
+    title = t('lk_title2'); note = t('lk_note');
+    const now = Math.floor(Date.now() / 1000) + TOFF, items = (S.d.locks || []).slice().sort((a, b) => a.id - b.id), rd = lockReadyIds();
+    S.lkSel = S.lkSel.filter((id) => rd.includes(id));
+    body = `<div class="det-all"><span data-act="lkall">☑ ${t('lk_sel_all')}</span></div>` + items.map((x) => {
+      const isReady = !x.sold && x.unlockAt <= now, on = S.lkSel.includes(x.id);
+      const tag = x.sold ? `<span class="lk-tag done">${t('lk_sold')}</span>` : isReady ? `<span class="lk-tag ok">${t('lk_ready')}</span>` : `<span class="lk-tag wait">${t('lk_left', { d: Math.max(1, Math.ceil((x.unlockAt - now) / 86400)) })}</span>`;
+      return `<div class="lk-it${on ? ' sel' : ''}"><div class="lk-cb${on ? ' on' : ''}${isReady ? '' : ' off'}" ${isReady ? `data-act="lksel" data-v="${x.id}"` : ''}>${on ? '✓' : ''}</div><div><div class="lk-n">${t('lk_n', { n: x.id + 1 })} · ${num(x.amount, 0)} ${TOKSYM()}</div><div class="lk-s">${S.d.tokU ? '≈ ' + num(S.d.tokU(x.amount)) + ' U · ' : ''}${t('lk_bought', { d: dDate(x.unlockAt - 365 * 86400) })}</div></div><div class="lk-w"><div class="lk-d">${dDate(x.unlockAt)}</div>${tag}</div></div>`;
+    }).join('');
+    const tot = items.filter((x) => S.lkSel.includes(x.id)).reduce((a, x) => a + x.amount, 0n);
+    foot = `<div class="det-foot"><div class="det-sum"><span>${t('lk_sel', { n: S.lkSel.length, a: num(tot, 0) + ' ' + TOKSYM() })}</span><span class="teal">${S.d.tokU && tot > 0n ? '≈ ' + num(S.d.tokU(tot)) + ' U' : ''}</span></div><button class="btn gold big" data-act="lkgo" ${S.lkSel.length ? '' : 'disabled'}>${t('lk_sell_sel')}</button></div>`;
+  }
+  return `<div class="det-back" data-act="detbg"><div class="det-sheet"><div class="det-head"><h3>${title}</h3><button class="btn dark sm-b" data-act="detclose">${t('lk_close')}</button></div>${note ? `<div class="det-note">${note}</div>` : ''}<div class="det-body">${body}</div>${foot}</div></div>`;
+}
+
 function render() {
   const app = $('#app'); if (!app) return;
   const ae = document.activeElement; const keep = ae && ae.id ? { id: ae.id, s: ae.selectionStart } : null;
@@ -1331,7 +1413,9 @@ function render() {
   else if (S.page === 'lp') body = pageLp();
   else if (S.page === 'team' && PROMO) body = pageTeam();
   else { body = pageRules(); isRules = true; }
-  app.innerHTML = header() + `<main>${body}</main>` + nav() + bonusModalHtml() + histDetailHtml() + '<div id="toasts"></div>';
+  const ds0 = (document.querySelector('.det-body') || {}).scrollTop || 0;
+  app.innerHTML = header() + `<main>${body}</main>` + nav() + bonusModalHtml() + histDetailHtml() + detailHtml() + '<div id="toasts"></div>';
+  { const nb = document.querySelector('.det-body'); if (nb) nb.scrollTop = ds0; }
   drawToasts();
   if (isRules && window.RULESX) { try { window.RULESX.after(); } catch (e) {} }
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
@@ -1360,7 +1444,7 @@ let sellTimer;
 function estSell() {
   clearTimeout(sellTimer);
   sellTimer = setTimeout(() => {
-    const tot = liveOrders().reduce((x, o) => x + o.tracked, 0n);
+    const tot = liveOrders().filter((o) => !S.sellOnly || o.addr === S.sellOnly).reduce((x, o) => x + o.tracked, 0n);
     const amt = (tot * BigInt(S.sellPct)) / 100n;
     const w = sellOutWbnb(amt, 0n), el = $('#sellest');
     if (!el) return;
@@ -1425,7 +1509,7 @@ async function doBuyToday() {
 async function doSell() {
   const tok = S.sellUsdt ? R.usdt : null;
   const b0 = S.sellUsdt ? await safe(tok.balanceOf(S.account), 0n) : await safe(rp.getBalance(S.account), 0n);
-  const list = liveOrders().filter((x) => x.tracked > 0n && (x.tracked * BigInt(S.sellPct)) / 100n > 0n);
+  const list = liveOrders().filter((x) => x.tracked > 0n && (x.tracked * BigInt(S.sellPct)) / 100n > 0n && (!S.sellOnly || x.addr === S.sellOnly));
   if (list.length > 1) {
     const addrs = [], amts = [], mins = [];
     let cum = 0n, prevEst = 0n;
@@ -1446,7 +1530,7 @@ async function doSell() {
   }
   const b1 = S.sellUsdt ? await safe(tok.balanceOf(S.account), 0n) : await safe(rp.getBalance(S.account), 0n);
   if (b1 > b0) toast(t(S.sellUsdt ? 'got_u' : 'got_bnb', { a: num(b1 - b0, S.sellUsdt ? 2 : 5) }), 'ok', 9000);
-  S.sellOpen = false; await refresh();
+  S.sellOpen = false; S.sellOnly = null; await refresh();
 }
 async function doLockSell(id) {
   const it = (S.d.locks || []).find((x) => x.id === id); if (!it) return;
@@ -1530,7 +1614,15 @@ document.addEventListener('click', async (ev) => {
   if (a === 'copy') { try { await navigator.clipboard.writeText(el.dataset.v); } catch (e) {} toast(t('copied'), 'ok', 1500); return; }
   if (a === 'register') return doRegister();
   if (a === 'buytoday') return doBuyToday();
-  if (a === 'sellopen') { S.sellOpen = !S.sellOpen; S.sellPct = 100; render(); return; }
+  if (a === 'detopen') { S.det = v; S.lkSel = []; render(); return; }
+  if (a === 'detclose') { S.det = null; render(); return; }
+  if (a === 'detbg') { if (ev.target === el) { S.det = null; render(); } return; }
+  if (a === 'ordsell') { S.sellOnly = el.dataset.v; S.sellOpen = true; S.sellPct = 100; S.det = null; render(); const sp = $('#sellpanel'); if (sp) sp.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (a === 'lksel') { const id = +v, i = S.lkSel.indexOf(id); if (i >= 0) S.lkSel.splice(i, 1); else S.lkSel.push(id); render(); return; }
+  if (a === 'lkall') { const rd = lockReadyIds(); S.lkSel = S.lkSel.length === rd.length ? [] : rd.slice(); render(); return; }
+  if (a === 'lkgo') { if (S.lkSel.length) await lockSellMany(S.lkSel.slice().sort((x, y) => x - y)); return; }
+  if (a === 'lkallgo') { const ids = lockReadyIds(); if (ids.length) await lockSellMany(ids); return; }
+  if (a === 'sellopen') { S.sellOpen = !S.sellOpen; S.sellPct = 100; S.sellOnly = null; render(); return; }
   if (a === 'hgrp') { S.hf = v; S.hn = 20; render(); return; }
   if (a === 'hper') { S.hp = v; S.hn = 20; render(); return; }
   if (a === 'hmore2') { S.hn = (S.hn || 20) + 20; render(); return; }
